@@ -101,8 +101,26 @@ label{font-weight:600;font-size:17px;display:block;margin-top:12px}
     </details>
   </fieldset>
 
+  <fieldset><legend>Husstanden</legend>
+    <div class="check"><input type="checkbox" id="shared"><label for="shared" style="margin:0">Måleren deles med en anden husstand</label></div>
+    <div class="row">
+      <div><label for="yearKwh">Forbrug pr. år, kWh (valgfrit)</label><input id="yearKwh" type="number" inputmode="numeric" step="100" min="0"></div>
+      <div><label for="fixed">Faste udgifter pr. måned, kr. (valgfrit)</label><input id="fixed" type="number" inputmode="decimal" step="1" min="0"></div>
+    </div>
+    <p class="help">Står på elregningen. Bruges til at regne tillægget og de faste udgifter om til kroner.</p>
+  </fieldset>
+
   <fieldset><legend>Dine maskiner</legend>
     <div id="mSetup"></div>
+  </fieldset>
+
+  <fieldset><legend>Flyt indstillinger til en anden enhed</legend>
+    <p class="help">Kopiér teksten på denne enhed, og sæt den ind på den anden. Regnskabet flyttes ikke med.</p>
+    <div class="btns"><button type="button" id="exportBtn">Kopiér mine indstillinger</button></div>
+    <label for="importTxt">Indsæt indstillinger fra en anden enhed</label>
+    <textarea id="importTxt" rows="3" style="width:100%;font:inherit;font-size:16px;border:2px solid var(--line);border-radius:8px;padding:8px"></textarea>
+    <div class="btns"><button type="button" id="importBtn">Brug de indsatte indstillinger</button></div>
+    <p id="ioMsg" class="small" role="status" aria-live="polite"></p>
   </fieldset>
 
   <div class="row" style="margin:16px 0 40px">
@@ -163,6 +181,17 @@ table{border-collapse:collapse;width:100%;font-size:16px}
 th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}
 td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 </style>
+<h2>Hvad kan vi spare på et år?</h2>
+<div class="card">
+  <p class="warn"><strong>Et skøn.</strong> Regnet på de faktiske priser de seneste 30 dage: start på jeres normale tidspunkt mod bedste start inden for et døgn. Halvdelen af året med vintertarif, halvdelen med sommertarif. Ret antal og tidspunkter i Opsætning.</p>
+  <table><thead><tr><th scope="col">Maskine</th><th scope="col" class="n">Pr. gang</th><th scope="col" class="n">Pr. år</th></tr></thead><tbody id="year"></tbody>
+  <tfoot><tr><th scope="row">I alt</th><td></td><td class="n"><strong id="yearTotal">–</strong></td></tr></tfoot></table>
+  <p id="yearNote" class="small muted"></p>
+</div>
+
+<h2>Største besparelser</h2>
+<ol id="tips" class="card" style="padding-left:2em"></ol>
+
 <h2>Mit regnskab</h2>
 <div class="card">
   <p style="font-size:20px"><strong>Sparet: <span id="lTotal">0,00 kr.</span></strong></p>
@@ -176,7 +205,7 @@ td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 
 <h2>Hvad prisen består af lige nu</h2>
 <div class="card"><table><tbody id="parts"></tbody></table>
-<p class="small muted">Faste abonnementer er ikke med, fordi du betaler dem uanset tidspunkt.</p></div>
+<p class="small muted" id="fixedNote">Faste abonnementer er ikke med, fordi du betaler dem uanset tidspunkt.</p></div>
 
 <p class="small muted" style="margin:28px 0 40px">Priser: Energi Data Service (Energinet), hentet direkte fra din enhed. Alt, du taster ind, bliver på denne enhed. Besparelser er beregnet ud fra typiske værdier for maskinerne og er skøn.</p>
 </div>
@@ -191,11 +220,11 @@ const RADIUS={ // kr/kWh uden moms, Radius C, fra Energi Data Service DatahubPri
   w_2027:{l:0.115933,h:0.347800,p:1.043399},
   s_2027:{l:0.115933,h:0.173900,p:0.452139}};
 const MDEF={
-  vask:{name:"Vaskemaskine",on:true,kwh:1.0,min:120,noNight:false},
-  opvask:{name:"Opvaskemaskine",on:true,kwh:1.0,min:180,noNight:false},
-  tumbler:{name:"Tørretumbler",on:true,kwh:2.5,min:120,noNight:true},
-  elbil:{name:"Elbil",on:false,battery:60,kw:11,from:30,to:80,noNight:false}};
-const DEF={area:"DK2",net:"radius",manual:{wl:10,wh:30,wp:90,sl:10,sh:17,sp:45},tillaeg:0,energinet:11.5,afgift:0.8,m:MDEF};
+  vask:{name:"Vaskemaskine",on:true,kwh:1.0,min:120,noNight:false,perWeek:4,usual:18},
+  opvask:{name:"Opvaskemaskine",on:true,kwh:1.0,min:180,noNight:false,perWeek:6,usual:19},
+  tumbler:{name:"Tørretumbler",on:true,kwh:2.5,min:120,noNight:true,perWeek:3,usual:18},
+  elbil:{name:"Elbil",on:false,battery:60,kw:11,from:30,to:80,noNight:false,perWeek:2,usual:17,refund:0}};
+const DEF={area:"DK2",net:"radius",manual:{wl:10,wh:30,wp:90,sl:10,sh:17,sp:45},tillaeg:0,energinet:11.5,afgift:0.8,shared:false,yearKwh:0,fixed:0,m:MDEF};
 
 const ls={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},
           set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
@@ -215,22 +244,22 @@ const iso=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pa
 function day(d){const a=new Date();a.setHours(0,0,0,0);const b=new Date(d);b.setHours(0,0,0,0);const x=Math.round((b-a)/864e5);
   return x===0?"i dag":x===1?"i morgen":x===-1?"i går":b.toLocaleDateString("da-DK",{weekday:"long"});}
 
-function tariff(t){
-  const h=t.getHours(), m=t.getMonth()+1, y=t.getFullYear(), sum=m>=4&&m<=9;
+function tariff(t,season){
+  const h=t.getHours(), m=t.getMonth()+1, y=t.getFullYear(), sum=season?season==="s":(m>=4&&m<=9);
   let r;
-  if(S.net==="radius") r = sum?RADIUS.s_2027 : (y<=2026?RADIUS.q4_2026:RADIUS.w_2027);
+  if(S.net==="radius") r = sum?RADIUS.s_2027 : (season||y>2026?RADIUS.w_2027:RADIUS.q4_2026);
   else { const x=S.manual; r = sum?{l:x.sl/100,h:x.sh/100,p:x.sp/100}:{l:x.wl/100,h:x.wh/100,p:x.wp/100}; }
   return h<6?r.l:(h>=17&&h<21)?r.p:r.h;
 }
-function parts(s){
-  const ex={spot:s.spot,til:S.tillaeg/100,net:tariff(s.t),eng:S.energinet/100,afg:S.afgift/100};
+function parts(s,season){
+  const ex={spot:s.spot,til:S.tillaeg/100,net:tariff(s.t,season),eng:S.energinet/100,afg:S.afgift/100};
   const sum=ex.spot+ex.til+ex.net+ex.eng+ex.afg; return {ex,moms:sum*0.25,total:sum*1.25};
 }
-const price=s=>parts(s).total;
+const price=(s,season)=>parts(s,season).total;
 
 /* ---------- Priser ---------- */
 async function load(){
-  const a=new Date();a.setHours(0,0,0,0);const b=new Date(a.getTime()+2*864e5);
+  const a=new Date();a.setHours(0,0,0,0);a.setDate(a.getDate()-31);const b=new Date();b.setHours(0,0,0,0);b.setDate(b.getDate()+2);
   const url="https://api.energidataservice.dk/dataset/DayAheadPrices?start="+encodeURIComponent(iso(a))+"&end="+encodeURIComponent(iso(b))+
     "&filter="+encodeURIComponent(JSON.stringify({PriceArea:[S.area]}))+"&sort=TimeDK%20asc&limit=0";
   try{
@@ -287,7 +316,8 @@ function render(){
       `<tr><th scope="row">Moms 25 %</th><td class="n">${kr(p.moms)} kr.</td></tr><tr><th scope="row">I alt pr. kWh</th><td class="n"><strong>${kr(p.total)} kr.</strong></td></tr>`;
   }
   const busy=document.querySelector('#machines [id^="p-"]:not(.hidden)')||$("machines").contains(document.activeElement);
-  if(!busy) renderMachines(); renderChart(); renderLog();
+  $("fixedNote").textContent=S.fixed>0?`Faste udgifter er ikke med i timeprisen: ${kr(S.fixed,0)} kr. om måneden, ca. ${kr(S.fixed*12,0)} kr. om året. Dem betaler I uanset tidspunkt.`:"Faste abonnementer er ikke med, fordi du betaler dem uanset tidspunkt.";
+  if(!busy) renderMachines(); renderChart(); renderLog(); renderYear();
 }
 
 function renderMachines(){
@@ -306,6 +336,8 @@ function renderMachines(){
       h+=`<p class="small muted" style="margin-top:8px">Bedste start</p><p class="best">${day(bt)} kl. ${hm(bt)}</p>
         <p>Koster ${kr(b.cost)} kr.${nw?` Starter du nu: ${kr(nw.cost)} kr.`:""}</p>`;
       if(nw) h+= nw.cost-b.cost>0.005?`<p class="save">Du sparer ${kr(nw.cost-b.cost)} kr. ved at vente.</p>`:`<p class="save">Nu er det bedste tidspunkt.</p>`;
+      if(k==="elbil"&&m.refund>0){const rf=j.kwh*m.refund,net=rf-b.cost;
+        h+=`<p>Du får ca. ${kr(rf)} kr. tilbage for opladningen. Ved bedste start er det <strong>${net>=0?kr(net)+" kr. i plus":kr(-net)+" kr. i minus"}</strong>.</p>`;}
       h+=`<div class="btns"><button type="button" data-a="now" data-k="${k}">Jeg starter nu</button>
         <button type="button" class="primary" data-a="plan" data-k="${k}" aria-expanded="false" aria-controls="p-${k}">Planlæg et tidspunkt</button></div>
         <div id="p-${k}" class="hidden"><label for="s-${k}">Vælg starttidspunkt</label>
@@ -353,13 +385,54 @@ function renderChart(){
   $("chart").setAttribute("aria-label","Søjlediagram over elprisen time for time. "+txt);
 }
 
+function yearSave(k,season){
+  const m=S.m[k],j=job(k); if(!j.kwh||!j.n) return null;
+  const idx=new Map(SL.map((s,i)=>[s.t.getTime(),i])), out=[];
+  const today=new Date();today.setHours(0,0,0,0);
+  const ok=x=>SL[x+j.n-1]&&SL[x+j.n-1].t-SL[x].t===(j.n-1)*9e5;
+  const cost=x=>{let c=0;for(let q=0;q<j.n;q++)c+=price(SL[x+q],season);return c/j.n*j.kwh};
+  for(let d=1;d<=30;d++){
+    const st=new Date(today);st.setDate(st.getDate()-d);st.setHours(m.usual,0,0,0);
+    const i=idx.get(st.getTime()), e=idx.get(st.getTime()+864e5-j.n*9e5);
+    if(i===undefined||e===undefined||!ok(i)) continue;
+    let best=Infinity;
+    for(let x=i;x<=e;x++){ if(!ok(x)) continue;
+      if(m.noNight){let bad=false;for(let q=0;q<j.n;q++) if(night(SL[x+q].t)){bad=true;break} if(bad) continue;}
+      best=Math.min(best,cost(x)); }
+    if(isFinite(best)) out.push(cost(i)-best);
+  }
+  return out.length?out.reduce((a,b)=>a+b,0)/out.length:null;
+}
+let YEAR={};
+function renderYear(){
+  let tot=0,rows="",any=false; YEAR={};
+  for(const k of Object.keys(S.m)){const m=S.m[k]; if(!m.on) continue;
+    const w=yearSave(k,"w"), s=yearSave(k,"s");
+    if(w===null||s===null){rows+=`<tr><td>${esc(m.name)}</td><td class="n">–</td><td class="n">–</td></tr>`;continue;}
+    const per=(w+s)/2, yr=per*m.perWeek*52; tot+=yr; any=true; YEAR[k]=yr;
+    rows+=`<tr><td>${esc(m.name)}<br><span class="small muted">${m.perWeek} gange om ugen, normalt kl. ${pad(m.usual)}</span></td><td class="n">${kr(per)} kr.</td><td class="n">${kr(Math.round(yr),0)} kr.</td></tr>`;}
+  $("year").innerHTML=rows||`<tr><td colspan="3">Ingen maskiner valgt.</td></tr>`;
+  $("yearTotal").textContent=any?kr(Math.round(tot),0)+" kr.":"Mangler priser";
+  $("yearNote").textContent=S.shared?"Tallene gælder hele måleren, altså begge husstande tilsammen.":"";
+  renderTips();
+}
+function renderTips(){
+  const it=[];
+  if(YEAR.elbil) it.push({kr:YEAR.elbil,t:"Lad elbilen om natten",h:"Brug smart opladning i ladeoperatørens app: skriv hvor meget strøm og hvornår bilen skal være klar. Så vælger den de billige timer.",d:"Let – én indstilling."});
+  const mk=(YEAR.vask||0)+(YEAR.opvask||0)+(YEAR.tumbler||0);
+  if(mk) it.push({kr:mk,t:"Flyt vask, opvask og tørretumbler væk fra kl. 17–21",h:"Brug udskudt start, så opvasker og vaskemaskine er færdige om morgenen. Tørretumbleren kører bedst om eftermiddagen eller efter kl. 21, mens I er vågne.",d:"Let til mellem – en ny vane."});
+  if(S.yearKwh>0&&S.tillaeg>5) it.push({kr:S.yearKwh*(S.tillaeg-5)/100*1.25,t:"Se på elselskabets tillæg",h:`I betaler ${kr(S.tillaeg,1)} øre i tillæg pr. kWh. Beløbet er, hvad I sparer med en aftale på ca. 5 øre – minus et evt. højere abonnement. Tjek binding først.`,d:"Mellem – et opkald og en sammenligning."});
+  it.sort((a,b)=>b.kr-a.kr);
+  $("tips").innerHTML=it.slice(0,3).map(i=>`<li style="margin-bottom:12px"><strong>${esc(i.t)}</strong> – ca. ${kr(Math.round(i.kr),0)} kr. om året (skøn)<br>${esc(i.h)}<br><span class="small muted">Sværhedsgrad: ${esc(i.d)}</span></li>`).join("")||`<li>Vælg maskiner i Opsætning, så regner jeg det ud.</li>`;
+}
+
 function renderLog(){
   let t=0,ms=0; $("ledger").innerHTML=LOG.length?LOG.slice(0,50).map(r=>{const st=new Date(r.start);
     return `<tr><td>${esc(r.name)}<br><span class="small muted">${esc(r.choice)}, ${st.toLocaleDateString("da-DK",{day:"numeric",month:"short"})} kl. ${hm(st)}</span></td><td class="n">${kr(r.cost)} kr.</td><td class="n">${kr(r.saved)} kr.</td></tr>`}).join("")
     :`<tr><td colspan="3" class="muted">Ingen valg endnu.</td></tr>`;
   for(const r of LOG){t+=r.saved;ms+=r.missed||0}
   $("lTotal").textContent=kr(t)+" kr.";
-  $("lMissed").textContent=ms>0.005?`Når du startede med det samme, kunne du have sparet ${kr(ms)} kr. mere ved at vente.`:"";
+  $("lMissed").textContent=(ms>0.005?`Når du startede med det samme, kunne du have sparet ${kr(ms)} kr. mere ved at vente. `:"")+(S.shared?"Måleren er fælles, så besparelsen deles efter jeres fordelingsnøgle.":"");
 }
 $("clearLog").addEventListener("click",()=>{$("confirmClear").classList.remove("hidden");$("yesClear").focus();});
 $("noClear").addEventListener("click",()=>{$("confirmClear").classList.add("hidden");$("clearLog").focus();});
@@ -370,22 +443,40 @@ function fillSetup(){
   $("a"+S.area).checked=true; $("net").value=S.net; $("manualNet").classList.toggle("hidden",S.net!=="manual");
   for(const k of ["wl","wh","wp","sl","sh","sp"]) $(k).value=S.manual[k];
   $("tillaeg").value=S.tillaeg; $("energinet").value=S.energinet; $("afgift").value=S.afgift;
+  $("shared").checked=!!S.shared; $("yearKwh").value=S.yearKwh||""; $("fixed").value=S.fixed||"";
   $("mSetup").innerHTML=Object.entries(S.m).map(([k,m])=>`<div class="card" style="margin:10px 0">
     <div class="check"><input type="checkbox" id="on-${k}"${m.on?" checked":""}><label for="on-${k}" style="margin:0">${esc(m.name)}</label></div>
     ${k==="elbil"?`<div class="row"><div><label for="bat">Batteri, kWh</label><input id="bat" type="number" inputmode="decimal" value="${m.battery}"></div>
       <div><label for="kw">Ladeboks, kW</label><input id="kw" type="number" inputmode="decimal" step="0.1" value="${m.kw}"></div></div>`
     :`<div class="row"><div><label for="kwh-${k}">kWh pr. gang</label><input id="kwh-${k}" type="number" inputmode="decimal" step="0.1" value="${m.kwh}"></div>
       <div><label for="min-${k}">Minutter pr. gang</label><input id="min-${k}" type="number" inputmode="numeric" step="15" value="${m.min}"></div></div>`}
+    ${k==="elbil"?`<div><label for="rf">Tilbagebetaling fra ladeoperatør, kr. pr. kWh (valgfrit)</label><input id="rf" type="number" inputmode="decimal" step="0.01" min="0" value="${m.refund||""}"></div>`:""}
+    <div class="row"><div><label for="pw-${k}">${k==="elbil"?"Opladninger":"Gange"} pr. uge</label><input id="pw-${k}" type="number" inputmode="numeric" min="0" max="21" value="${m.perWeek}"></div>
+      <div><label for="us-${k}">Starter normalt kl.</label><select id="us-${k}">${Array.from({length:24},(_,h)=>`<option value="${h}"${h===m.usual?" selected":""}>${pad(h)}.00</option>`).join("")}</select></div></div>
     <div class="check"><input type="checkbox" id="nn-${k}"${m.noNight?" checked":""}><label for="nn-${k}" style="margin:0;font-weight:500">Må ikke køre kl. 23–6</label></div></div>`).join("");
 }
 const num=(id,d)=>{const v=parseFloat(String($(id).value).replace(",","."));return isFinite(v)?v:d};
+$("exportBtn").addEventListener("click",async()=>{
+  const txt=JSON.stringify(S);
+  try{await navigator.clipboard.writeText(txt);$("ioMsg").textContent="Kopieret. Sæt teksten ind under Opsætning på den anden enhed.";}
+  catch(e){$("importTxt").value=txt;$("importTxt").select();$("ioMsg").textContent="Kunne ikke kopiere automatisk. Teksten står i feltet – kopiér den selv.";}
+});
+$("importBtn").addEventListener("click",()=>{
+  try{const v=JSON.parse($("importTxt").value);
+    if(!v||typeof v!=="object"||!v.m) throw 0;
+    S=Object.assign(JSON.parse(JSON.stringify(DEF)),v); for(const k in MDEF) S.m[k]=Object.assign({},MDEF[k],(v.m||{})[k]||{});
+    fillSetup(); $("ioMsg").textContent="Indstillingerne er sat ind. Tryk Gem for at bruge dem.";}
+  catch(e){$("ioMsg").textContent="Teksten kunne ikke læses. Kopiér den igen fra den anden enhed.";}
+});
 $("net").addEventListener("change",e=>$("manualNet").classList.toggle("hidden",e.target.value!=="manual"));
 $("setup").addEventListener("submit",e=>{
   e.preventDefault();
   S.area=document.querySelector("input[name=area]:checked")?.value||"DK2"; S.net=$("net").value;
   for(const k of ["wl","wh","wp","sl","sh","sp"]) S.manual[k]=num(k,S.manual[k]);
   S.tillaeg=num("tillaeg",0); S.energinet=num("energinet",11.5); S.afgift=num("afgift",0.8);
+  S.shared=$("shared").checked; S.yearKwh=Math.max(0,num("yearKwh",0)); S.fixed=Math.max(0,num("fixed",0));
   for(const k in S.m){const m=S.m[k]; m.on=$("on-"+k).checked; m.noNight=$("nn-"+k).checked;
+    m.perWeek=Math.max(0,num("pw-"+k,m.perWeek)); m.usual=+$("us-"+k).value; if(k==="elbil") m.refund=Math.max(0,num("rf",0));
     if(k==="elbil"){m.battery=num("bat",m.battery);m.kw=Math.max(1,num("kw",m.kw));} else {m.kwh=num("kwh-"+k,m.kwh);m.min=Math.max(15,num("min-"+k,m.min));}}
   ls.set(KEY,S); first=false; show("app"); load(); $("openSetup").focus();
 });
