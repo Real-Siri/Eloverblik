@@ -258,15 +258,24 @@ function parts(s,season){
 const price=(s,season)=>parts(s,season).total;
 
 /* ---------- Priser ---------- */
-async function load(){
-  const a=new Date();a.setHours(0,0,0,0);a.setDate(a.getDate()-31);const b=new Date();b.setHours(0,0,0,0);b.setDate(b.getDate()+2);
+const REPO_RAW="https://raw.githubusercontent.com/Real-Siri/Eloverblik/main/";
+async function getRecs(a,b){
+  // 1) prisfil i projektet (opdateres automatisk), 2) samme fil via GitHub, 3) direkte fra Energi Data Service
+  const name=`priser-${S.area}.json`, v="?t="+Math.floor(Date.now()/6e5);
+  for(const u of [name+v, REPO_RAW+name+v]){
+    try{const r=await fetch(u,{cache:"no-store"}); if(!r.ok) continue; const j=await r.json();
+      const recs=j.priser.map(x=>({t:x[0],p:x[1]})); if(recs.length) return {recs,src:"fil"};}catch(e){}
+  }
   const url="https://api.energidataservice.dk/dataset/DayAheadPrices?start="+encodeURIComponent(iso(a))+"&end="+encodeURIComponent(iso(b))+
     "&filter="+encodeURIComponent(JSON.stringify({PriceArea:[S.area]}))+"&sort=TimeDK%20asc&limit=0";
+  let r; try{ r=await fetch(url); }catch(err){ throw new Error("BLOKERET"); }
+  if(!r.ok) throw new Error("HTTP "+r.status);
+  const j=await r.json(); return {recs:j.records.map(x=>({t:x.TimeDK,p:x.DayAheadPriceDKK})),src:"direkte"};
+}
+async function load(){
+  const a=new Date();a.setHours(0,0,0,0);a.setDate(a.getDate()-31);const b=new Date();b.setHours(0,0,0,0);b.setDate(b.getDate()+2);
   try{
-    let r; try{ r=await fetch(url); }catch(err){ throw new Error("BLOKERET"); }
-    if(!r.ok) throw new Error("HTTP "+r.status);
-    const j=await r.json();
-    const recs=j.records.map(x=>({t:x.TimeDK,p:x.DayAheadPriceDKK}));
+    const {recs}=await getRecs(a,b);
     ls.set(CACHE,{area:S.area,at:Date.now(),recs});
     build(recs); $("status").textContent=`Priser hentet kl. ${hm(new Date())}.`+(hasTomorrow()?"":" Morgendagens priser kommer ca. kl. 13.");
   }catch(e){

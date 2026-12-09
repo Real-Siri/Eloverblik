@@ -1,0 +1,46 @@
+name: Hent elpriser
+
+# Henter offentlige elpriser fra Energi Data Service og gemmer dem som filer i projektet,
+# så appen kan læse dem fra sin egen adresse. Ingen personlige data.
+on:
+  schedule:
+    - cron: '20 11,12,13,14 * * *'   # omkring kl. 12-15 dansk tid, når morgendagens priser kommer
+    - cron: '10 23 * * *'            # lige efter midnat dansk tid
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/priser.yml']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: priser
+  cancel-in-progress: false
+
+jobs:
+  hent:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Hent priser
+        run: |
+          set -e
+          END=$(TZ=Europe/Copenhagen date -d '+2 days' +%Y-%m-%dT00:00)
+          for A in DK1 DK2; do
+            for SPAN in 32 400; do
+              START=$(TZ=Europe/Copenhagen date -d "-$SPAN days" +%Y-%m-%dT00:00)
+              curl -sSf --retry 4 --retry-delay 20 \
+                "https://api.energidataservice.dk/dataset/DayAheadPrices?start=${START}&end=${END}&filter=%7B%22PriceArea%22:%5B%22${A}%22%5D%7D&sort=TimeDK%20asc&limit=0" \
+                -o raw.json
+              OUT="priser-${A}.json"; [ "$SPAN" = 400 ] && OUT="priser-${A}-aar.json"
+              jq -c '{hentet: (now|todate), priser: [.records[] | [.TimeDK, .DayAheadPriceDKK]]}' raw.json > "$OUT"
+              sleep 5
+            done
+          done
+          rm -f raw.json
+      - name: Gem i projektet
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add priser-*.json
+          git diff --cached --quiet || (git commit -m "Opdater elpriser" && git push)
