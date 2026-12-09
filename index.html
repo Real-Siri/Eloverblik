@@ -263,7 +263,8 @@ async function load(){
   const url="https://api.energidataservice.dk/dataset/DayAheadPrices?start="+encodeURIComponent(iso(a))+"&end="+encodeURIComponent(iso(b))+
     "&filter="+encodeURIComponent(JSON.stringify({PriceArea:[S.area]}))+"&sort=TimeDK%20asc&limit=0";
   try{
-    const r=await fetch(url); if(!r.ok) throw new Error(r.status);
+    let r; try{ r=await fetch(url); }catch(err){ throw new Error("BLOKERET"); }
+    if(!r.ok) throw new Error("HTTP "+r.status);
     const j=await r.json();
     const recs=j.records.map(x=>({t:x.TimeDK,p:x.DayAheadPriceDKK}));
     ls.set(CACHE,{area:S.area,at:Date.now(),recs});
@@ -271,7 +272,10 @@ async function load(){
   }catch(e){
     const c=ls.get(CACHE,null);
     if(c&&c.area===S.area){build(c.recs);$("status").textContent=`Kunne ikke hente nye priser. Viser priser gemt ${new Date(c.at).toLocaleString("da-DK",{weekday:"long",hour:"2-digit",minute:"2-digit"})}.`;}
-    else{SL=[];$("status").textContent="Kunne ikke hente priser. Tjek din internetforbindelse og prøv igen.";}
+    else{SL=[];const why=String(e.message||e);
+      $("status").textContent = why==="BLOKERET" ? "Kunne ikke hente priser (fejlkode: BLOKERET). Browseren fik ikke lov at hente fra Energi Data Service."
+        : why==="HTTP 429" ? "Kunne ikke hente priser (fejlkode: HTTP 429). Energi Data Service beder os vente lidt. Prøv igen om et par minutter."
+        : `Kunne ikke hente priser (fejlkode: ${why}). Tjek din internetforbindelse og prøv igen.`;}
   }
   render();
 }
