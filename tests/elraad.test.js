@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { netTariff, elafgift, price } from "../js/tariffer.js";
 import { decode, csvRows, parseRows } from "../js/filer.js";
-import { job, startOptions, cheapest, yearEstimate, costRows, days, months, awayOn, awayStats, eventSegments, nights } from "../js/beregn.js";
+import { daysFromDaily, job, startOptions, cheapest, yearEstimate, costRows, days, months, awayOn, awayStats, eventSegments, nights } from "../js/beregn.js";
 import { normalizeSettings, importData, exportBackup } from "../js/lager.js";
 
 const S = normalizeSettings({ tillaeg: 20 });
@@ -54,6 +54,7 @@ test("Dato og time i hver sin kolonne", () => {
 test("Fil med kun dagstal bliver genkendt", () => {
   const res = parseRows(csvRows("Dato;kWh\n01-11-2026;12,3\n02-11-2026;11,1"));
   assert.equal(res.daily, true); assert.equal(res.data.length, 0);
+  assert.deepEqual(res.days.map(x => x.kwh), [12.3, 11.1]);
 });
 
 test("Skift fra sommertid: den dobbelte time tælles sammen, dagens total er rigtig", () => {
@@ -122,6 +123,7 @@ test("Sikkerhedskopi kan læses ind igen uden tab", () => {
 test("Koden kontakter kun prisernes adresser", () => {
   const allowed = ["https://raw.githubusercontent.com/Real-Siri/Eloverblik/", "https://api.energidataservice.dk/"];
   const files = ["js", "js/visning"].flatMap(d => readdirSync(new URL("../" + d, import.meta.url)).filter(f => f.endsWith(".js")).map(f => d + "/" + f));
+  files.push("sw.js");
   for (const f of files) {
     const src = readFileSync(new URL("../" + f, import.meta.url), "utf8");
     for (const m of src.matchAll(/https?:\/\/[^\s"'`)]+/g)) assert.ok(allowed.some(a => m[0].startsWith(a)), `${f}: ukendt adresse ${m[0]}`);
@@ -137,4 +139,10 @@ test("En ondsindet sikkerhedskopi kan ikke smugle kode ind", () => {
   assert.equal(s.settings.area, "DK2"); assert.equal(s.settings.tillaeg, 0); assert.equal(s.settings.machines.vask.kwh, 1); assert.equal(s.settings.machines.vask.usual, 23);
   assert.equal(s.away.length, 0); assert.equal(s.events.length, 1); assert.equal(s.log.length, 0);
   assert.equal(s.settings.names.A, "<b>A</b>"); // tekst bevares, men bliver altid escapet ved visning
+});
+
+test("Dagstal giver dage med anslåede kroner", () => {
+  const slots = fakeSlots(new Date(2026, 0, 1), 3);
+  const dl = daysFromDaily([{ d: new Date(2026, 0, 2), kwh: 10 }, { d: new Date(2025, 0, 2), kwh: 9 }], slots, S);
+  assert.equal(dl.length, 1); assert.ok(dl[0].estimated); assert.ok(dl[0].kr > 10 && dl[0].kr < 40);
 });

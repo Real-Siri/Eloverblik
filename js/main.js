@@ -7,7 +7,7 @@ import * as planlaeg from "./visning/planlaeg.js";
 import * as analyse from "./visning/analyse.js";
 import * as opsaetning from "./visning/opsaetning.js";
 
-export const VERSION = "2.0.2";
+export const VERSION = "2.0.3";
 const VIEWS = { nu, planlaeg, analyse, opsaetning };
 
 const app = {
@@ -39,6 +39,7 @@ const app = {
 };
 
 $("version").textContent = VERSION;
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 document.querySelectorAll("nav.tabs button").forEach((b, i, all) => {
   b.addEventListener("click", () => app.go(b.dataset.tab));
   b.addEventListener("keydown", e => {

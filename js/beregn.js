@@ -99,6 +99,13 @@ export function costRows(usage, slots, S) {
   return usage.filter(u => hp.has(u.t.getTime())).map(u => ({ t: u.t, kwh: u.kwh, p: hp.get(u.t.getTime()), kr: u.kwh * hp.get(u.t.getTime()) }));
 }
 
+/** Dage fra filer med dagstal. Kroner er et skøn: dagens forbrug gange dagens gennemsnitlige timepris. */
+export function daysFromDaily(daily, slots, S) {
+  const avg = new Map();
+  for (const h of hourly(slots, S)) { const k = dayStart(h.t).getTime(); const e = avg.get(k) || { s: 0, n: 0 }; e.s += h.v; e.n++; avg.set(k, e); }
+  return daily.filter(x => avg.has(dayStart(x.d).getTime())).map(x => { const e = avg.get(dayStart(x.d).getTime()); return { d: dayStart(x.d), kwh: x.kwh, kr: x.kwh * e.s / e.n, estimated: true }; });
+}
+
 export function days(rows) {
   const m = new Map();
   for (const r of rows) { const d = dayStart(r.t), k = d.getTime(); const e = m.get(k) || { d, kwh: 0, kr: 0 }; e.kwh += r.kwh; e.kr += r.kr; m.set(k, e); }

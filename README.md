@@ -17,6 +17,8 @@ En lille web-app, der viser elprisen lige nu (Danmark, DK1/DK2), finder det bill
 | `js/beregn.js` | Rene beregninger uden skærm og netværk |
 | `js/visning/` | Én fil pr. fane: `nu`, `planlaeg`, `analyse`, `opsaetning` |
 | `tests/` | Tests med opdigtede data: `node --test tests/*.test.js` |
+| `sw.js` | Gør appen brugbar uden internet (kun appens egne filer) |
+| `docs/beslutninger.md` | Arkitekturbeslutninger (ADR) |
 | `priser-*.json` | Offentlige spotpriser, opdateres af `.github/workflows/priser.yml` |
 
 Se også `js/README.md`.
@@ -29,4 +31,4 @@ Besparelser er skøn baseret på typiske værdier.
 2. Privatlivsscan: søg koden igennem for navne, adresser, kunde- og målernumre og personlige satser. Intet personligt må ligge i projektet.
 3. Tilgængelighed (WCAG 2.1 AA): automatisk scan af alle fire faner ved 320, 390 og 1440 px bredde, trykflader mindst 44 px, kontrast, tastatur og zoom 200 %.
 4. Kodegennemgang: al tekst fra brugeren eller fra filer skal gennem `esc()`, og der må ikke komme nye netværksadresser.
-5. Hæv versionsnummeret i `js/main.js` og `?v=` i `index.html`.
+5. Hæv versionsnummeret i `js/main.js`, `?v=` i `index.html` og `CACHE` i `sw.js`. Tilføj nye filer til `SHELL` i `sw.js`.

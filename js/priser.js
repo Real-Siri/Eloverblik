@@ -20,7 +20,10 @@ export function toSlots(pairs) {
 }
 
 async function tryJson(url) {
-  try { const r = await fetch(url, { cache: "no-store" }); if (!r.ok) return null; return await r.json(); } catch (e) { return null; }
+  try {
+    const r = await fetch(url, { cache: "no-store" }); if (!r.ok) return null;
+    const j = await r.json(); if (j && r.headers.get("x-elraad-offline")) j._offline = true; return j;
+  } catch (e) { return null; }
 }
 
 /**
@@ -33,7 +36,9 @@ export async function getPrices(area, { long = false } = {}) {
     const j = await tryJson(u);
     if (j && Array.isArray(j.priser) && j.priser.length) {
       if (!long) { try { localStorage.setItem(CACHE, JSON.stringify({ area, at: Date.now(), priser: j.priser })); } catch (e) {} }
-      return { slots: toSlots(j.priser), source: "fil", hentet: j.hentet };
+      const when = j.hentet ? new Date(j.hentet).toLocaleString("da-DK", { weekday: "long", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "tidligere";
+      return { slots: toSlots(j.priser), source: j._offline ? "offline" : "fil", hentet: j.hentet,
+        warning: j._offline ? `Ingen internetforbindelse. Viser priser hentet ${when}.` : undefined };
     }
   }
   // Sidste udvej: direkte fra Energi Data Service (virker ikke i alle browsere).

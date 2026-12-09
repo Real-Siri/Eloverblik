@@ -2,7 +2,7 @@
 // Forbruget gemmes ikke – det ligger kun i hukommelsen, til fanen lukkes.
 import { getPrices } from "../priser.js";
 import { readText, csvRows, parseRows, toHourly } from "../filer.js";
-import { costRows, days, months, benchmark, awayOn, awayStats, eventSegments, culprits, nights, NIGHT_HOURS, median, dateFromIso } from "../beregn.js";
+import { costRows, days, daysFromDaily, months, benchmark, awayOn, awayStats, eventSegments, culprits, nights, NIGHT_HOURS, median, dateFromIso } from "../beregn.js";
 import { $, esc, kr, krR, pad, dato, maaned, pct, say } from "../ui.js";
 
 let longSlots = null, longArea = null, fileNotes = [];
@@ -21,23 +21,23 @@ export function render(el, app) {
   </div>
   <div id="out"></div>`;
   $("csv").addEventListener("change", e => readFiles([...e.target.files], app, el));
-  if (app.usage && longSlots && longArea === S.area) draw(app, el);
+  if ((app.usage || app.daily) && longSlots && longArea === S.area) draw(app, el);
 }
 
 async function readFiles(files, app, el) {
   if (!files.length) return;
-  fileNotes = []; const all = [];
+  fileNotes = []; const all = [], dailyAll = [];
   for (const f of files) {
     try {
       const res = parseRows(csvRows(await readText(f)));
-      if (res.daily && !res.data.length) fileNotes.push(`${f.name}: har kun tal pr. dag, ikke pr. time.`);
+      if (res.daily) { dailyAll.push(...res.days); fileNotes.push(`${f.name}: ${res.days.length} dage med dagstal (${res.days[0].d.toLocaleDateString("da-DK")} – ${res.days[res.days.length - 1].d.toLocaleDateString("da-DK")}). Kroner bliver et skøn, og natten kan ikke ses.`); }
       else if (!res.data.length) fileNotes.push(`${f.name}: jeg kunne ikke finde tidspunkter og kWh.`);
       else { all.push(...res.data); fileNotes.push(`${f.name}: ${res.data.length} timer (${res.data[0].t.toLocaleDateString("da-DK")} – ${res.data[res.data.length - 1].t.toLocaleDateString("da-DK")}).`); }
     } catch (err) { fileNotes.push(`${f.name}: kunne ikke læses.`); }
   }
   $("csvMsg").innerHTML = fileNotes.map(esc).join("<br>");
-  if (!all.length) return;
-  app.usage = toHourly(all);
+  if (!all.length && !dailyAll.length) return;
+  app.usage = toHourly(all); app.daily = dailyAll;
   if (!longSlots || longArea !== S0(app).area) {
     $("csvMsg").insertAdjacentHTML("beforeend", "<br>Henter priser for perioden …");
     try { longSlots = (await getPrices(S0(app).area, { long: true })).slots; longArea = S0(app).area; $("csvMsg").insertAdjacentHTML("beforeend", " færdig."); }
@@ -50,15 +50,22 @@ const S0 = app => app.st.settings;
 function draw(app, el) {
   const st = app.st, S = st.settings, out = $("out");
   const rows = costRows(app.usage, longSlots, S);
-  if (!rows.length) { out.innerHTML = `<p class="warn">Filerne er læst, men der er ingen priser for de samme timer. Priserne går ca. 13 måneder tilbage.</p>`; return; }
-  if (rows.length < app.usage.length * 0.9) $("csvMsg").insertAdjacentHTML("beforeend", `<br>Priser fundet for ${rows.length} af ${app.usage.length} timer. Resten er udeladt.`);
-  const dl = days(rows), ms = months(dl, S.fixed || 0), c = culprits(rows, dl), bm = benchmark(ms, S.bench);
+  if (app.usage.length && rows.length < app.usage.length * 0.9) $("csvMsg").insertAdjacentHTML("beforeend", `<br>Priser fundet for ${rows.length} af ${app.usage.length} timer. Resten er udeladt.`);
+  // Dagstal bruges kun for dage, der ikke findes med timetal.
+  const dlH = days(rows), haveH = new Set(dlH.map(d => d.d.getTime()));
+  const dlD = daysFromDaily((app.daily || []).filter(x => !haveH.has(new Date(x.d).setHours(0, 0, 0, 0))), longSlots, S);
+  const dl = [...dlH, ...dlD].sort((a, b) => a.d - b.d);
+  if (!dl.length) { out.innerHTML = `<p class="warn">Filerne er læst, men der er ingen priser for de samme dage. Priserne går ca. 13 måneder tilbage.</p>`; return; }
+  const estimated = dlD.length > 0, hasHourly = rows.length > 0;
+  // Til ændringer og fravær: én række pr. dag med dagstal (kl. 12), så dage uden timetal også tæller.
+  const evRows = [...rows, ...dlD.map(d => ({ t: new Date(new Date(d.d).setHours(12)), kwh: d.kwh, kr: d.kr }))].sort((a, b) => a.t - b.t);
+  const ms = months(dl, S.fixed || 0), c = hasHourly ? culprits(rows, dlH) : null, bm = benchmark(ms, S.bench);
   const nmw = w => w === "AB" ? "Begge" : (S.names[w] || "Husstand " + w);
 
   // Måneder
   let h = `<h2>Måned for måned</h2><div class="card scroll" tabindex="0" role="region" aria-label="Tabel over måneder, kan rulles vandret"><table><thead><tr><th>Måned</th><th class="n">Dage</th><th class="n">kWh</th><th class="n">Timepris i alt</th><th class="n">Snitpris</th>${S.fixed ? `<th class="n">Med faste udgifter</th>` : ""}</tr></thead><tbody>
     ${ms.map(m => `<tr><td>${maaned(m.year, m.month)}${m.full ? "" : " *"}</td><td class="n">${m.days}</td><td class="n">${kr(m.kwh, 0)}</td><td class="n">${krR(m.kr)}</td><td class="n">${kr(m.kr / m.kwh)} kr.</td>${S.fixed ? `<td class="n">${krR(m.withFixed)}</td>` : ""}</tr>`).join("")}
-    </tbody></table><p class="small muted">Timepriser med moms. ${S.fixed ? `"Med faste udgifter" lægger ${kr(S.fixed, 0)} kr. pr. hel måned oveni. ` : ""}* = filen dækker kun en del af måneden.${S.shared ? " Hele måleren – begge husstande." : ""}</p></div>`;
+    </tbody></table><p class="small muted">${estimated ? "<strong>Måneder med dagstal: kroner er et skøn</strong> (dagens forbrug × dagens gennemsnitlige timepris). " : ""}Timepriser med moms. ${S.fixed ? `"Med faste udgifter" lægger ${kr(S.fixed, 0)} kr. pr. hel måned oveni. ` : ""}* = filen dækker kun en del af måneden.${S.shared ? " Hele måleren – begge husstande." : ""}</p></div>`;
 
   // Sammenligning
   const maxBar = Math.max(bm.dayB, ...ms.map(m => m.perDay)) * 1.05;
@@ -72,7 +79,7 @@ function draw(app, el) {
     <p class="small muted">Typiske tal gælder huse uden elvarme og uden elbil. Forbruget er normalt højest om vinteren.</p></div>`;
 
   // Ændringer
-  const segs = eventSegments(rows, st.events);
+  const segs = eventSegments(evRows, st.events);
   h += `<h2>Før og efter ændringer i huset</h2><div class="card">
     <p class="small">Skriv datoen for hver ændring. Siden deler perioden op ved datoerne. Ændringerne vises også i "Natten under lup".</p>
     <ul style="padding-left:1.2em">${st.events.map((e, i) => `<li>${dateFromIso(e.date).toLocaleDateString("da-DK")}: ${esc(e.name)} <button type="button" class="slim" data-evdel="${i}" aria-label="Fjern ændringen ${esc(e.name)} ${dateFromIso(e.date).toLocaleDateString("da-DK")}">Fjern</button></li>`).join("") || '<li class="muted">Ingen ændringer endnu.</li>'}</ul>
@@ -82,7 +89,7 @@ function draw(app, el) {
       <p class="small">Perioden før den første ændring er højst de 21 dage lige inden. ${segs.some(s => s.days < 7) ? "<strong>Mindst én periode er under 7 dage – tag tallet med et gran salt.</strong>" : ""}</p>` : ""}</div>`;
 
   // Fravær
-  const as = awayStats(dl, rows, st.away);
+  const as = awayStats(dl, evRows, st.away);
   const arow = (label, s, col) => s.n ? `<tr><td>${col ? `<i class="sw" style="background:${col}"></i>` : ""}${esc(label)}</td><td class="n">${s.n}</td><td class="n">${kr(s.perDay, 1)}</td><td class="n">${kr(s.night * 1000, 0)} W</td></tr>` : "";
   h += `<h2>Når nogen er væk</h2><div class="card">
     <div class="row" style="align-items:end"><div><label for="awF">Fra og med</label><input type="date" id="awF"></div><div><label for="awT">Til og med</label><input type="date" id="awT"></div>
@@ -92,18 +99,19 @@ function draw(app, el) {
     ${as.A.n + as.B.n + as.AB.n ? `<div class="scroll" tabindex="0" role="region" aria-label="Tabel, kan rulles vandret"><table><thead><tr><th>Hvem var hjemme</th><th class="n">Dage</th><th class="n">kWh pr. dag</th><th class="n">Om natten</th></tr></thead><tbody>
       ${arow("Alle hjemme", as.home)}${arow(nmw("A") + " væk", as.A, AWCOL.A)}${arow(nmw("B") + " væk", as.B, AWCOL.B)}${arow("Begge væk", as.AB, AWCOL.AB)}</tbody></table></div>
       <ul>${["A", "B"].filter(k => as.estimate[k]).map(k => `<li>${esc(nmw(k))} bruger ca. <strong>${kr(as.estimate[k].use, 1)} kWh om dagen</strong>, når de er hjemme (alle hjemme i ugerne omkring: ${kr(as.estimate[k].home, 1)} kWh; de var væk: ${kr(as.estimate[k].away, 1)} kWh).</li>`).join("")}
-      ${as.AB.n ? `<li>Når ingen er hjemme, bruger huset ca. <strong>${kr(as.AB.perDay, 1)} kWh om dagen</strong> – ca. ${krR(as.AB.perDay * 365 * c.avgP)} om året.</li>` : ""}</ul>
+      ${as.AB.n ? `<li>Når ingen er hjemme, bruger huset ca. <strong>${kr(as.AB.perDay, 1)} kWh om dagen</strong> – ca. ${krR(as.AB.perDay * 365 * (dl.reduce((s, d) => s + d.kr, 0) / dl.reduce((s, d) => s + d.kwh, 0)))} om året.</li>` : ""}</ul>
       <p class="small muted">Skøn. Få dage og forskellige ugedage kan skævvride tallene.</p>` : (st.away.length ? `<p class="small">Ingen af fraværsdagene ligger inden for filerne.</p>` : "")}</div>`;
 
   // Dage
   const maxK = Math.max(...dl.map(d => d.kwh));
   h += `<h2>Dag for dag</h2><div class="card">
-    <div class="daybars" role="img" aria-label="Forbrug pr. dag i ${dl.length} dage">${dl.map(d => { const w = awayOn(d.d, st.away); return `<div title="${dato(d.d)}: ${kr(d.kwh, 1)} kWh, ${kr(d.kr)} kr.${w ? " – " + esc(nmw(w)) + " væk" : ""}" style="height:${d.kwh / maxK * 100}%${w ? ";background:" + AWCOL[w] : ""}"></div>`; }).join("")}</div>
-    <p class="small muted">${dl.length} dage: ${kr(c.totKwh, 0)} kWh, ca. ${krR(c.totKr)} i timepris. Fraværsdage har deres egen farve.</p>
+    <div class="daybars" style="gap:${dl.length > 120 ? 0 : dl.length > 60 ? 1 : 2}px" role="img" aria-label="Forbrug pr. dag i ${dl.length} dage">${dl.map(d => { const w = awayOn(d.d, st.away); return `<div title="${dato(d.d)}: ${kr(d.kwh, 1)} kWh, ${kr(d.kr)} kr.${w ? " – " + esc(nmw(w)) + " væk" : ""}" style="height:${d.kwh / maxK * 100}%${w ? ";background:" + AWCOL[w] : ""}"></div>`; }).join("")}</div>
+    <p class="small muted">${dl.length} dage: ${kr(dl.reduce((s, d) => s + d.kwh, 0), 0)} kWh, ca. ${krR(dl.reduce((s, d) => s + d.kr, 0))}${estimated ? " (delvis skøn)" : ""}. Fraværsdage har deres egen farve.</p>
     <details><summary>Vis tabellen dag for dag (${dl.length} dage)</summary><div class="scroll" tabindex="0" role="region" aria-label="Tabel, kan rulles vandret"><table><thead><tr><th>Dag</th><th class="n">kWh</th><th class="n">Kroner</th><th class="n">Snitpris</th><th>Væk</th></tr></thead><tbody>
-    ${dl.map(d => { const w = awayOn(d.d, st.away); return `<tr><td>${dato(d.d)}</td><td class="n">${kr(d.kwh, 1)}</td><td class="n">${kr(d.kr)}</td><td class="n">${kr(d.kr / d.kwh)}</td><td>${w ? esc(nmw(w)) : ""}</td></tr>`; }).join("")}</tbody></table></div></details></div>`;
+    ${dl.map(d => { const w = awayOn(d.d, st.away); return `<tr><td>${dato(d.d)}</td><td class="n">${kr(d.kwh, 1)}</td><td class="n">${d.estimated ? "≈ " : ""}${kr(d.kr)}</td><td class="n">${kr(d.kr / d.kwh)}</td><td>${w ? esc(nmw(w)) : ""}</td></tr>`; }).join("")}</tbody></table></div></details></div>`;
 
-  // Synderne
+  // Synderne (kræver timetal)
+  if (!hasHourly) { h += `<h2>Synderne</h2><p class="note">Synderne og natten kræver forbrug time for time. Læs mindst én fil med timetal ind.</p>`; out.innerHTML = h; bindEvents(app, el, out); return; }
   const maxH = Math.max(...c.byHour.map(b => b.kwh));
   h += `<h2>Synderne</h2><p class="warn"><strong>Det følgende er gæt.</strong> Jeg kan kun se hele husets forbrug time for time – ikke hvilke apparater der kører.${S.shared ? " Det gælder begge husstande." : ""}</p>
   <div class="card"><h3>Når alle sover</h3><p>Mellem kl. 2 og 5 bruger huset typisk <strong>${kr(c.baseKw * 1000, 0)} watt</strong> – ca. ${kr(c.baseYearKwh, 0)} kWh og ${krR(c.baseYearKr)} om året.</p>
@@ -117,8 +125,11 @@ function draw(app, el) {
   ${nightCard(rows, st, nmw)}`;
 
   out.innerHTML = h;
+  bindEvents(app, el, out);
+}
 
-  // Hændelser
+function bindEvents(app, el, out) {
+  const st = app.st;
   $("evAdd").addEventListener("click", () => { const d = $("evD").value; if (!d) { $("evD").focus(); return; } st.events.push({ date: d, name: $("evN").value.trim() }); st.events.sort((a, b) => a.date.localeCompare(b.date)); app.save(); draw(app, el); });
   out.querySelectorAll("[data-evdel]").forEach(b => b.addEventListener("click", e => { st.events.splice(+e.currentTarget.dataset.evdel, 1); app.save(); draw(app, el); }));
   $("awAdd").addEventListener("click", () => { const f = $("awF").value, t = $("awT").value || f; if (!f) { $("awF").focus(); return; } st.away.push({ from: f <= t ? f : t, to: f <= t ? t : f, who: $("awW").value }); st.away.sort((a, b) => a.from.localeCompare(b.from)); app.save(); draw(app, el); say("Fravær tilføjet."); });

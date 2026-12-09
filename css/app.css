@@ -64,7 +64,7 @@ nav.tabs button[aria-selected=true]:focus-visible{outline-color:var(--focus);box
 
 /* Analyse */
 .daybars{display:flex;align-items:flex-end;gap:2px;height:160px;border-bottom:2px solid var(--ink);margin-top:10px}
-.daybars div{flex:1;background:var(--accent);border-radius:2px 2px 0 0;min-width:2px}
+.daybars div{flex:1 1 0;min-width:0;background:var(--accent);border-radius:2px 2px 0 0}
 .hbar{display:flex;align-items:center;gap:8px;margin:3px 0}.hbar div{height:20px;border-radius:3px;flex:none}.hbar span{flex:1 1 auto}
 .nightgrid{display:grid;grid-template-columns:auto repeat(9,minmax(16px,1fr));gap:2px;align-items:center;margin-top:8px}
 .nightgrid .cell{height:18px}
