@@ -2,7 +2,7 @@
 import { job, nowIndex, startOptions, cheapest, yearEstimate, tips } from "../beregn.js";
 import { $, esc, kr, krR, hm, pad, relDay, say } from "../ui.js";
 
-let confirmClear = false;
+let confirmClear = false, yearMemo = { key: null, val: null };
 
 export function render(el, app) {
   // Tegn ikke om, mens brugeren er ved at vælge et tidspunkt.
@@ -37,10 +37,12 @@ export function render(el, app) {
   if (!Object.values(S.machines).some(m => m.on)) h += `<p>Ingen maskiner valgt. Gå til Opsætning.</p>`;
 
   // Årsskøn og tips
-  const y = yearEstimate(slots, S);
+  const yKey = (slots.length ? slots[slots.length - 1].t.getTime() + ":" + slots.length : "0") + JSON.stringify(S) + new Date().toDateString();
+  if (yearMemo.key !== yKey) yearMemo = { key: yKey, val: yearEstimate(slots, S) };
+  const y = yearMemo.val;
   h += `<h2>Hvad kan vi spare på et år?</h2><div class="card">
     <p class="warn"><strong>Et skøn.</strong> Regnet på de faktiske priser de seneste 30 dage: start på jeres normale tidspunkt mod bedste start inden for et døgn. Halvdelen af året med vintertarif, halvdelen med sommertarif.</p>
-    <div class="scroll"><table><thead><tr><th>Maskine</th><th class="n">Pr. gang</th><th class="n">Pr. år</th></tr></thead><tbody>
+    <div class="scroll" tabindex="0" role="region" aria-label="Tabel, kan rulles vandret"><table><thead><tr><th>Maskine</th><th class="n">Pr. gang</th><th class="n">Pr. år</th></tr></thead><tbody>
     ${Object.keys(S.machines).filter(k => S.machines[k].on).map(k => { const m = S.machines[k], r = y.per[k];
       return `<tr><td>${esc(m.name)}<br><span class="small muted">${m.perWeek} gange om ugen, normalt kl. ${pad(m.usual)}</span></td><td class="n">${r ? kr(r.perRun) + " kr." : "–"}</td><td class="n">${r ? krR(r.perYear) : "–"}</td></tr>`; }).join("")}
     </tbody><tfoot><tr><th>I alt</th><td></td><td class="n"><strong>${y.total ? krR(y.total) : "Mangler priser"}</strong></td></tr></tfoot></table></div>
@@ -52,7 +54,7 @@ export function render(el, app) {
   h += `<h2>Mit regnskab</h2><div class="card">
     <p style="font-size:20px"><strong>Sparet: ${kr(tot)} kr.</strong></p>
     <p class="small muted">${missed > 0.005 ? `Når du startede med det samme, kunne du have sparet ${kr(missed)} kr. mere ved at vente. ` : ""}${S.shared ? "Måleren er fælles, så besparelsen deles efter jeres fordelingsnøgle." : ""}</p>
-    <div class="scroll"><table><caption class="small muted" style="text-align:left">Gemt kun på denne enhed</caption><thead><tr><th>Maskine og start</th><th class="n">Pris</th><th class="n">Sparet</th></tr></thead><tbody>
+    <div class="scroll" tabindex="0" role="region" aria-label="Tabel, kan rulles vandret"><table><caption class="small muted" style="text-align:left">Gemt kun på denne enhed</caption><thead><tr><th>Maskine og start</th><th class="n">Pris</th><th class="n">Sparet</th></tr></thead><tbody>
     ${log.slice(0, 50).map(r => { const st = new Date(r.start); return `<tr><td>${esc(r.name)}<br><span class="small muted">${esc(r.choice)}, ${st.toLocaleDateString("da-DK", { day: "numeric", month: "short" })} kl. ${hm(st)}</span></td><td class="n">${kr(r.cost)} kr.</td><td class="n">${kr(r.saved)} kr.</td></tr>`; }).join("") || `<tr><td colspan="3" class="muted">Ingen valg endnu.</td></tr>`}
     </tbody></table></div>
     ${confirmClear ? `<p class="warn">Slet hele regnskabet på denne enhed? <button type="button" id="yesClear">Ja, slet</button> <button type="button" id="noClear">Nej</button></p>` : `<div class="btns"><button type="button" id="clearLog">Nulstil regnskabet</button></div>`}

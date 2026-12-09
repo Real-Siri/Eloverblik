@@ -22,3 +22,11 @@ En lille web-app, der viser elprisen lige nu (Danmark, DK1/DK2), finder det bill
 Se også `js/README.md`.
 
 Besparelser er skøn baseret på typiske værdier.
+
+## Før hver udgivelse
+
+1. `node --test tests/*.test.js` – alle tests skal bestå.
+2. Privatlivsscan: søg koden igennem for navne, adresser, kunde- og målernumre og personlige satser. Intet personligt må ligge i projektet.
+3. Tilgængelighed (WCAG 2.1 AA): automatisk scan af alle fire faner ved 320, 390 og 1440 px bredde, trykflader mindst 44 px, kontrast, tastatur og zoom 200 %.
+4. Kodegennemgang: al tekst fra brugeren eller fra filer skal gennem `esc()`, og der må ikke komme nye netværksadresser.
+5. Hæv versionsnummeret i `js/main.js` og `?v=` i `index.html`.

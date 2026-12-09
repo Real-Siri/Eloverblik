@@ -29,6 +29,32 @@ const ls = {
 };
 
 /** Fletter gemte indstillinger ind i standarderne, så nye felter altid findes. */
+const toNum = (v, d) => { const x = Number(v); return Number.isFinite(x) ? x : d; };
+/** Tvinger alle felter til den forventede type, så indhold fra en fil aldrig kan blive til kode på siden. */
+function sanitize(o) {
+  o.area = o.area === "DK1" ? "DK1" : "DK2";
+  o.net = o.net === "manual" ? "manual" : "radius";
+  for (const k of ["tillaeg", "tolerance", "energinet", "afgift", "yearKwh", "fixed"]) o[k] = toNum(o[k], DEFAULTS[k]);
+  for (const k of Object.keys(DEFAULTS.manual)) o.manual[k] = toNum(o.manual[k], DEFAULTS.manual[k]);
+  for (const k of Object.keys(DEFAULTS.bench)) o.bench[k] = toNum(o.bench[k], DEFAULTS.bench[k]);
+  for (const k of ["A", "B"]) o.names[k] = String(o.names[k] ?? DEFAULTS.names[k]).slice(0, 60);
+  o.shared = !!o.shared; o.energinetOverride = !!o.energinetOverride; o.afgiftOverride = !!o.afgiftOverride;
+  for (const [k, def] of Object.entries(MACHINES)) {
+    const m = o.machines[k];
+    for (const f of Object.keys(def)) {
+      if (f === "name") m.name = String(m.name ?? def.name).slice(0, 40);
+      else if (typeof def[f] === "boolean") m[f] = !!m[f];
+      else m[f] = toNum(m[f], def[f]);
+    }
+    m.usual = Math.min(23, Math.max(0, Math.round(m.usual)));
+  }
+  return o;
+}
+const ISO = /^\d{4}-\d{2}-\d{2}$/;
+const cleanAway = a => (a || []).filter(x => x && ISO.test(x.from) && ISO.test(x.to || x.from) && ["A", "B", "AB"].includes(x.who)).map(x => ({ from: x.from, to: x.to || x.from, who: x.who }));
+const cleanEvents = a => (a || []).filter(x => x && ISO.test(x.date)).map(x => ({ date: x.date, name: String(x.name || "").slice(0, 80) }));
+const cleanLog = a => (a || []).filter(x => x && Number.isFinite(Number(x.ts))).map(x => ({ ts: Number(x.ts), name: String(x.name || "").slice(0, 40), choice: String(x.choice || "").slice(0, 20), start: toNum(x.start, 0), cost: toNum(x.cost, 0), saved: toNum(x.saved, 0), missed: toNum(x.missed, 0) }));
+
 export function normalizeSettings(s) {
   const out = Object.assign(clone(DEFAULTS), s || {});
   out.manual = Object.assign(clone(DEFAULTS.manual), (s || {}).manual || {});
@@ -36,7 +62,7 @@ export function normalizeSettings(s) {
   out.names = Object.assign(clone(DEFAULTS.names), (s || {}).names || {});
   out.machines = {};
   for (const k of Object.keys(MACHINES)) out.machines[k] = Object.assign(clone(MACHINES[k]), ((s || {}).machines || {})[k] || {});
-  return out;
+  return sanitize(out);
 }
 
 function empty() { return { version: VERSION, configured: false, settings: normalizeSettings({}), log: [], away: [], events: [], notes: "" }; }
@@ -45,7 +71,7 @@ export function loadStore() {
   const v2 = ls.get(KEY);
   if (v2 && v2.version === VERSION) {
     v2.settings = normalizeSettings(v2.settings);
-    for (const k of ["log", "away", "events"]) if (!Array.isArray(v2[k])) v2[k] = [];
+    v2.log = cleanLog(v2.log); v2.away = cleanAway(v2.away); v2.events = cleanEvents(v2.events); v2.notes = String(v2.notes || "");
     return v2;
   }
   // Flyt data fra appens første version (v1) på samme enhed.
@@ -74,7 +100,7 @@ export function importData(text, current) {
   let j; try { j = JSON.parse(text); } catch (e) { throw new Error("Filen er ikke en gyldig sikkerhedskopi."); }
   if (!j || typeof j !== "object") throw new Error("Filen er tom.");
   if (j.kilde === "elraad" && j.settings) {
-    const st = { version: VERSION, configured: true, settings: normalizeSettings(j.settings), log: arr(j.log), away: arr(j.away), events: arr(j.events), notes: String(j.notes || "") };
+    const st = { version: VERSION, configured: true, settings: normalizeSettings(j.settings), log: cleanLog(j.log), away: cleanAway(j.away), events: cleanEvents(j.events), notes: String(j.notes || "").slice(0, 20000) };
     return { store: st, summary: summarize(st, "sikkerhedskopi") };
   }
   if (j.kilde === "min-elraadgiver") return fromLocalPage(j, current);
@@ -108,6 +134,8 @@ function fromLocalPage(j, current) {
   for (const a of arr(j.away)) if (a && a.from && !awaySeen.has(key(a))) st.away.push({ from: a.from, to: a.to || a.from, who: a.who });
   const evSeen = new Set(st.events.map(e => e.date + "|" + e.name));
   for (const e of arr(j.events)) if (e && e.date && !evSeen.has(e.date + "|" + e.name)) st.events.push({ date: e.date, name: e.name || "" });
+  st.log = cleanLog(st.log); st.away = cleanAway(st.away); st.events = cleanEvents(st.events);
+  st.settings = normalizeSettings(st.settings);
   st.away.sort((a, b) => a.from.localeCompare(b.from));
   st.events.sort((a, b) => a.date.localeCompare(b.date));
   st.configured = true;

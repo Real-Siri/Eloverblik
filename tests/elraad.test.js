@@ -128,3 +128,13 @@ test("Koden kontakter kun prisernes adresser", () => {
     assert.ok(!/XMLHttpRequest|sendBeacon|WebSocket|navigator\.share/.test(src), `${f} bruger en ekstra netværksvej`);
   }
 });
+
+test("En ondsindet sikkerhedskopi kan ikke smugle kode ind", () => {
+  const cur = { version: 2, configured: false, settings: normalizeSettings({}), log: [], away: [], events: [], notes: "" };
+  const bad = JSON.stringify({ kilde: "elraad", settings: { area: "../x", tillaeg: '"><img src=x onerror=alert(1)>', names: { A: "<b>A</b>" }, machines: { vask: { kwh: '"><script>', usual: 99 } } },
+    away: [{ from: "2026-01-01", to: "2026-01-02", who: "<x>" }, { from: "nope", who: "A" }], events: [{ date: "2026-01-01", name: "ok" }, { date: "<x>" }], log: [{ ts: "x" }] });
+  const s = importData(bad, cur).store;
+  assert.equal(s.settings.area, "DK2"); assert.equal(s.settings.tillaeg, 0); assert.equal(s.settings.machines.vask.kwh, 1); assert.equal(s.settings.machines.vask.usual, 23);
+  assert.equal(s.away.length, 0); assert.equal(s.events.length, 1); assert.equal(s.log.length, 0);
+  assert.equal(s.settings.names.A, "<b>A</b>"); // tekst bevares, men bliver altid escapet ved visning
+});

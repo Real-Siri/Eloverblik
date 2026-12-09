@@ -5,7 +5,7 @@ import { readText, csvRows, parseRows, toHourly } from "../filer.js";
 import { costRows, days, months, benchmark, awayOn, awayStats, eventSegments, culprits, nights, NIGHT_HOURS, median, dateFromIso } from "../beregn.js";
 import { $, esc, kr, krR, pad, dato, maaned, pct, say } from "../ui.js";
 
-let longSlots = null, fileNotes = [];
+let longSlots = null, longArea = null, fileNotes = [];
 const AWCOL = { A: "var(--awA)", B: "var(--awB)", AB: "var(--awAB)" };
 
 export function render(el, app) {
@@ -21,7 +21,7 @@ export function render(el, app) {
   </div>
   <div id="out"></div>`;
   $("csv").addEventListener("change", e => readFiles([...e.target.files], app, el));
-  if (app.usage && longSlots) draw(app, el);
+  if (app.usage && longSlots && longArea === S.area) draw(app, el);
 }
 
 async function readFiles(files, app, el) {
@@ -38,9 +38,9 @@ async function readFiles(files, app, el) {
   $("csvMsg").innerHTML = fileNotes.map(esc).join("<br>");
   if (!all.length) return;
   app.usage = toHourly(all);
-  if (!longSlots) {
+  if (!longSlots || longArea !== S0(app).area) {
     $("csvMsg").insertAdjacentHTML("beforeend", "<br>Henter priser for perioden …");
-    try { longSlots = (await getPrices(S0(app).area, { long: true })).slots; $("csvMsg").insertAdjacentHTML("beforeend", " færdig."); }
+    try { longSlots = (await getPrices(S0(app).area, { long: true })).slots; longArea = S0(app).area; $("csvMsg").insertAdjacentHTML("beforeend", " færdig."); }
     catch (e) { $("csvMsg").insertAdjacentHTML("beforeend", `<br><strong>${esc(e.message)}</strong>`); return; }
   }
   draw(app, el);
@@ -56,7 +56,7 @@ function draw(app, el) {
   const nmw = w => w === "AB" ? "Begge" : (S.names[w] || "Husstand " + w);
 
   // Måneder
-  let h = `<h2>Måned for måned</h2><div class="card scroll"><table><thead><tr><th>Måned</th><th class="n">Dage</th><th class="n">kWh</th><th class="n">Timepris i alt</th><th class="n">Snitpris</th>${S.fixed ? `<th class="n">Med faste udgifter</th>` : ""}</tr></thead><tbody>
+  let h = `<h2>Måned for måned</h2><div class="card scroll" tabindex="0" role="region" aria-label="Tabel over måneder, kan rulles vandret"><table><thead><tr><th>Måned</th><th class="n">Dage</th><th class="n">kWh</th><th class="n">Timepris i alt</th><th class="n">Snitpris</th>${S.fixed ? `<th class="n">Med faste udgifter</th>` : ""}</tr></thead><tbody>
     ${ms.map(m => `<tr><td>${maaned(m.year, m.month)}${m.full ? "" : " *"}</td><td class="n">${m.days}</td><td class="n">${kr(m.kwh, 0)}</td><td class="n">${krR(m.kr)}</td><td class="n">${kr(m.kr / m.kwh)} kr.</td>${S.fixed ? `<td class="n">${krR(m.withFixed)}</td>` : ""}</tr>`).join("")}
     </tbody></table><p class="small muted">Timepriser med moms. ${S.fixed ? `"Med faste udgifter" lægger ${kr(S.fixed, 0)} kr. pr. hel måned oveni. ` : ""}* = filen dækker kun en del af måneden.${S.shared ? " Hele måleren – begge husstande." : ""}</p></div>`;
 
@@ -65,7 +65,7 @@ function draw(app, el) {
   const bar = (v, col, label) => `<div class="hbar"><div style="width:${(v / maxBar * 70).toFixed(1)}%;background:${col}"></div><span class="small">${label}</span></div>`;
   h += `<h2>Sammenlignet med andre og med jer selv</h2><div class="card">
     ${bar(bm.dayB, "#8a8a8a", `Typisk: ${kr(bm.dayB, 1)} kWh pr. dag`)}${ms.map(m => bar(m.perDay, "var(--accent)", `${maaned(m.year, m.month)}: ${kr(m.perDay, 1)} kWh pr. dag`)).join("")}
-    <div class="scroll"><table style="margin-top:10px"><thead><tr><th>Måned</th><th class="n">kWh pr. dag</th><th class="n">Af typisk</th><th>Mod jer selv</th></tr></thead><tbody>
+    <div class="scroll" tabindex="0" role="region" aria-label="Tabel, kan rulles vandret"><table style="margin-top:10px"><thead><tr><th>Måned</th><th class="n">kWh pr. dag</th><th class="n">Af typisk</th><th>Mod jer selv</th></tr></thead><tbody>
     ${bm.rows.map(r => `<tr><td>${maaned(r.year, r.month)}</td><td class="n">${kr(r.perDay, 1)}</td><td class="n">${kr(r.pct, 0)} %</td><td>${r.vsPrev === null ? "første periode" : `${pct(r.vsPrev)} mod ${new Date(2000, r.prevMonth, 1).toLocaleDateString("da-DK", { month: "long" })}`}${r.vsLastYear !== null ? `; ${pct(r.vsLastYear)} mod samme måned sidste år` : ""}</td></tr>`).join("")}
     </tbody></table></div>
     <p><strong>Samlet ligger I på ${kr(bm.totPct, 0)} % af det typiske</strong> (${kr(bm.yearB, 0)} kWh om året – ret tallene under Opsætning).</p>
@@ -75,9 +75,9 @@ function draw(app, el) {
   const segs = eventSegments(rows, st.events);
   h += `<h2>Før og efter ændringer i huset</h2><div class="card">
     <p class="small">Skriv datoen for hver ændring. Siden deler perioden op ved datoerne. Ændringerne vises også i "Natten under lup".</p>
-    <ul style="padding-left:1.2em">${st.events.map((e, i) => `<li>${dateFromIso(e.date).toLocaleDateString("da-DK")}: ${esc(e.name)} <button type="button" class="slim" data-evdel="${i}">Fjern</button></li>`).join("") || '<li class="muted">Ingen ændringer endnu.</li>'}</ul>
+    <ul style="padding-left:1.2em">${st.events.map((e, i) => `<li>${dateFromIso(e.date).toLocaleDateString("da-DK")}: ${esc(e.name)} <button type="button" class="slim" data-evdel="${i}" aria-label="Fjern ændringen ${esc(e.name)} ${dateFromIso(e.date).toLocaleDateString("da-DK")}">Fjern</button></li>`).join("") || '<li class="muted">Ingen ændringer endnu.</li>'}</ul>
     <div class="row" style="align-items:end"><div><label for="evD">Dato</label><input type="date" id="evD"></div><div style="flex:2 1 200px"><label for="evN">Hvad skete der?</label><input type="text" id="evN"></div><div><button type="button" class="primary" id="evAdd" style="width:100%">Tilføj</button></div></div>
-    ${segs.length ? `<div class="scroll"><table style="margin-top:10px"><thead><tr><th>Periode</th><th class="n">Dage</th><th class="n">kWh pr. dag</th><th class="n">Om natten</th><th class="n">Nat, ændring</th></tr></thead><tbody>
+    ${segs.length ? `<div class="scroll" tabindex="0" role="region" aria-label="Tabel, kan rulles vandret"><table style="margin-top:10px"><thead><tr><th>Periode</th><th class="n">Dage</th><th class="n">kWh pr. dag</th><th class="n">Om natten</th><th class="n">Nat, ændring</th></tr></thead><tbody>
       ${segs.map((s, i) => `<tr><td>${esc(s.label)}<br><span class="small muted">${dato(s.from)} – ${dato(s.to)}</span></td><td class="n">${s.days}</td><td class="n">${kr(s.perDay, 1)}</td><td class="n">${kr(s.night * 1000, 0)} W</td><td class="n">${i ? pct(s.night / segs[i - 1].night - 1) : ""}</td></tr>`).join("")}</tbody></table></div>
       <p class="small">Perioden før den første ændring er højst de 21 dage lige inden. ${segs.some(s => s.days < 7) ? "<strong>Mindst én periode er under 7 dage – tag tallet med et gran salt.</strong>" : ""}</p>` : ""}</div>`;
 
@@ -88,8 +88,8 @@ function draw(app, el) {
     <div class="row" style="align-items:end"><div><label for="awF">Fra og med</label><input type="date" id="awF"></div><div><label for="awT">Til og med</label><input type="date" id="awT"></div>
       <div><label for="awW">Hvem var væk?</label><select id="awW"><option value="A">${esc(nmw("A"))}</option><option value="B">${esc(nmw("B"))}</option><option value="AB">Begge</option></select></div>
       <div><button type="button" class="primary" id="awAdd" style="width:100%">Tilføj</button></div></div>
-    <ul style="padding-left:1.2em">${st.away.map((a, i) => `<li>${dateFromIso(a.from).toLocaleDateString("da-DK")} – ${dateFromIso(a.to).toLocaleDateString("da-DK")}: <strong>${esc(nmw(a.who))}</strong> væk <button type="button" class="slim" data-awdel="${i}">Fjern</button></li>`).join("") || '<li class="muted">Ingen fravær endnu.</li>'}</ul>
-    ${as.A.n + as.B.n + as.AB.n ? `<div class="scroll"><table><thead><tr><th>Hvem var hjemme</th><th class="n">Dage</th><th class="n">kWh pr. dag</th><th class="n">Om natten</th></tr></thead><tbody>
+    <ul style="padding-left:1.2em">${st.away.map((a, i) => `<li>${dateFromIso(a.from).toLocaleDateString("da-DK")} – ${dateFromIso(a.to).toLocaleDateString("da-DK")}: <strong>${esc(nmw(a.who))}</strong> væk <button type="button" class="slim" data-awdel="${i}" aria-label="Fjern fravær ${dateFromIso(a.from).toLocaleDateString("da-DK")} til ${dateFromIso(a.to).toLocaleDateString("da-DK")}">Fjern</button></li>`).join("") || '<li class="muted">Ingen fravær endnu.</li>'}</ul>
+    ${as.A.n + as.B.n + as.AB.n ? `<div class="scroll" tabindex="0" role="region" aria-label="Tabel, kan rulles vandret"><table><thead><tr><th>Hvem var hjemme</th><th class="n">Dage</th><th class="n">kWh pr. dag</th><th class="n">Om natten</th></tr></thead><tbody>
       ${arow("Alle hjemme", as.home)}${arow(nmw("A") + " væk", as.A, AWCOL.A)}${arow(nmw("B") + " væk", as.B, AWCOL.B)}${arow("Begge væk", as.AB, AWCOL.AB)}</tbody></table></div>
       <ul>${["A", "B"].filter(k => as.estimate[k]).map(k => `<li>${esc(nmw(k))} bruger ca. <strong>${kr(as.estimate[k].use, 1)} kWh om dagen</strong>, når de er hjemme (alle hjemme i ugerne omkring: ${kr(as.estimate[k].home, 1)} kWh; de var væk: ${kr(as.estimate[k].away, 1)} kWh).</li>`).join("")}
       ${as.AB.n ? `<li>Når ingen er hjemme, bruger huset ca. <strong>${kr(as.AB.perDay, 1)} kWh om dagen</strong> – ca. ${krR(as.AB.perDay * 365 * c.avgP)} om året.</li>` : ""}</ul>
@@ -100,7 +100,7 @@ function draw(app, el) {
   h += `<h2>Dag for dag</h2><div class="card">
     <div class="daybars" role="img" aria-label="Forbrug pr. dag i ${dl.length} dage">${dl.map(d => { const w = awayOn(d.d, st.away); return `<div title="${dato(d.d)}: ${kr(d.kwh, 1)} kWh, ${kr(d.kr)} kr.${w ? " – " + esc(nmw(w)) + " væk" : ""}" style="height:${d.kwh / maxK * 100}%${w ? ";background:" + AWCOL[w] : ""}"></div>`; }).join("")}</div>
     <p class="small muted">${dl.length} dage: ${kr(c.totKwh, 0)} kWh, ca. ${krR(c.totKr)} i timepris. Fraværsdage har deres egen farve.</p>
-    <details><summary>Vis tabellen dag for dag (${dl.length} dage)</summary><div class="scroll"><table><thead><tr><th>Dag</th><th class="n">kWh</th><th class="n">Kroner</th><th class="n">Snitpris</th><th>Væk</th></tr></thead><tbody>
+    <details><summary>Vis tabellen dag for dag (${dl.length} dage)</summary><div class="scroll" tabindex="0" role="region" aria-label="Tabel, kan rulles vandret"><table><thead><tr><th>Dag</th><th class="n">kWh</th><th class="n">Kroner</th><th class="n">Snitpris</th><th>Væk</th></tr></thead><tbody>
     ${dl.map(d => { const w = awayOn(d.d, st.away); return `<tr><td>${dato(d.d)}</td><td class="n">${kr(d.kwh, 1)}</td><td class="n">${kr(d.kr)}</td><td class="n">${kr(d.kr / d.kwh)}</td><td>${w ? esc(nmw(w)) : ""}</td></tr>`; }).join("")}</tbody></table></div></details></div>`;
 
   // Synderne
@@ -143,12 +143,13 @@ function nightCard(rows, st, nmw) {
   const evLines = st.events.map(e => { const i = n.list.findIndex(x => x.d.toDateString() === dateFromIso(e.date).toDateString()); if (i < 0) return ""; const x = (i / Math.max(1, n.lows.length - 1) * W).toFixed(1); return `<line x1="${x}" x2="${x}" y1="0" y2="${H}" stroke="#b3261e" stroke-width="2" stroke-dasharray="4 3" vector-effect="non-scaling-stroke"><title>${esc(e.name)}</title></line>`; }).join("");
   return `<div class="card"><h3>Natten under lup</h3>
     <p class="small">Hver række er én nat fra kl. 22 til 7. Mørkere felt = mere strøm. <strong>Røde rammer</strong> er timer mellem kl. 0 og 7 tydeligt over det normale (over ${kr(n.limit, 2)} kWh; normalt ca. ${kr(n.base, 2)} kWh = ${kr(n.base * 1000, 0)} watt). ✈ = nogen var væk. Peg på et felt for tallet.</p>
-    <div class="nightgrid"><div></div>${NIGHT_HOURS.map(hh => `<div class="small" style="text-align:center">${pad(hh)}</div>`).join("")}${grid}</div>
+    <div class="nightgrid" role="img" aria-label="Kort over ${n.list.length} nætter, kl. 22 til 7. Normalt natteforbrug ${kr(n.base * 1000, 0)} watt. ${n.spikes.length} timer lå tydeligt over det normale – se tabellen Nattens største udsving.">
+    <div></div>${NIGHT_HOURS.map(hh => `<div class="small" style="text-align:center">${pad(hh)}</div>`).join("")}${grid}</div>
     <p class="small" style="margin-top:8px"><i class="sw" style="background:${col(0)}"></i>Lavt <i class="sw" style="background:${col(n.top)};margin-left:12px"></i>Højt (${kr(n.top, 2)} kWh+) <i class="sw" style="background:#e6e6e6;margin-left:12px"></i>Ingen data</p>
     <h3 style="margin-top:16px">Natteniveauet nat for nat</h3><p class="small">Laveste time mellem kl. 1 og 6. Røde stiplede streger er jeres ændringer.</p>
     <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="width:100%;height:140px;border-bottom:2px solid var(--ink);border-left:2px solid var(--ink)" role="img" aria-label="Laveste nattetime pr. nat fra ${kr(Math.min(...vals), 2)} til ${kr(Math.max(...vals), 2)} kWh">${evLines}<polyline points="${pts}" fill="none" stroke="#1d3f8f" stroke-width="2.5" vector-effect="non-scaling-stroke"/></svg>
     <h3 style="margin-top:16px">Nattens største udsving</h3>
-    ${n.spikes.length ? `<div class="scroll"><table><thead><tr><th>Nat og time</th><th class="n">kWh</th><th class="n">Over normalt</th></tr></thead><tbody>${n.spikes.slice(0, 10).map(s => `<tr><td>${dato(s.t)} kl. ${pad(s.t.getHours())}</td><td class="n">${kr(s.v, 2)}</td><td class="n">+${kr((s.v - n.base) * 1000, 0)} Wh</td></tr>`).join("")}</tbody></table></div>
+    ${n.spikes.length ? `<div class="scroll" tabindex="0" role="region" aria-label="Tabel, kan rulles vandret"><table><thead><tr><th>Nat og time</th><th class="n">kWh</th><th class="n">Over normalt</th></tr></thead><tbody>${n.spikes.slice(0, 10).map(s => `<tr><td>${dato(s.t)} kl. ${pad(s.t.getHours())}</td><td class="n">${kr(s.v, 2)}</td><td class="n">+${kr((s.v - n.base) * 1000, 0)} Wh</td></tr>`).join("")}</tbody></table></div>
       <p class="small muted">${n.spikes.length} timer i alt. Gæt: maskiner med udskudt start, varmekabler eller pumper.</p>` : "<p>Ingen tydelige udsving om natten.</p>"}
     <p class="small"><strong>Begrænsning:</strong> Med tal pr. time kan korte toppe gemme sig.</p></div>`;
 }
