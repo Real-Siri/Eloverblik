@@ -10,8 +10,8 @@ on:
   push:
     paths: ['.github/workflows/priser.yml']
 
-permissions:
-  contents: write
+# Ingen rettigheder som udgangspunkt; jobbet får kun lov at skrive prisfilerne.
+permissions: {}
 
 concurrency:
   group: priser
@@ -20,8 +20,12 @@ concurrency:
 jobs:
   hent:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v4
+      # Låst til en bestemt version (v4.4.0), så komponenten ikke kan ændres bag om ryggen på os.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Hent priser
         run: |
           set -e
@@ -33,7 +37,11 @@ jobs:
                 "https://api.energidataservice.dk/dataset/DayAheadPrices?start=${START}&end=${END}&filter=%7B%22PriceArea%22:%5B%22${A}%22%5D%7D&sort=TimeDK%20asc&limit=0" \
                 -o raw.json
               OUT="priser-${A}.json"; [ "$SPAN" = 400 ] && OUT="priser-${A}-aar.json"
-              jq -c '{hentet: (now|todate), priser: [.records[] | [.TimeDK, .DayAheadPriceDKK]]}' raw.json > "$OUT"
+              # Tjek at svaret ser rigtigt ud, før det gemmes: nok rækker og realistiske priser.
+              N=$(jq '[.records[] | select((.DayAheadPriceDKK|type)=="number" and .DayAheadPriceDKK > -10000 and .DayAheadPriceDKK < 50000)] | length' raw.json)
+              MIN=$(( SPAN * 96 * 8 / 10 ))
+              if [ "$N" -lt "$MIN" ]; then echo "For få gyldige priser for $A ($N < $MIN) – gemmer ikke."; exit 1; fi
+              jq -c '{hentet: (now|todate), priser: [.records[] | select((.DayAheadPriceDKK|type)=="number") | [.TimeDK, .DayAheadPriceDKK]]}' raw.json > "$OUT"
               sleep 5
             done
           done
