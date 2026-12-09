@@ -7,7 +7,7 @@ import * as planlaeg from "./visning/planlaeg.js";
 import * as analyse from "./visning/analyse.js";
 import * as opsaetning from "./visning/opsaetning.js";
 
-export const VERSION = "2.0.0";
+export const VERSION = "2.0.1";
 const VIEWS = { nu, planlaeg, analyse, opsaetning };
 
 const app = {

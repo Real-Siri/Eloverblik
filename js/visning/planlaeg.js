@@ -8,7 +8,7 @@ export function render(el, app) {
   // Tegn ikke om, mens brugeren er ved at vælge et tidspunkt.
   if (el.querySelector('[data-plan]:not(.hidden)') || (el.contains(document.activeElement) && document.activeElement.tagName === "SELECT")) return;
   const S = app.st.settings, slots = app.slots, i0 = nowIndex(slots);
-  let h = `<h2>Hvornår skal jeg tænde?</h2><p class="small muted">Bedste start inden for de priser, der er kendt nu, og hvad du sparer i forhold til at starte nu.</p>`;
+  let h = `<h2>Hvornår skal jeg tænde?</h2><p class="small muted">Bedste start inden for de priser, der er kendt nu, og hvad du sparer i forhold til at starte nu.</p><div class="cards">`;
 
   for (const k of Object.keys(S.machines)) {
     const m = S.machines[k]; if (!m.on) continue;
@@ -33,16 +33,17 @@ export function render(el, app) {
     }
     h += `</section>`;
   }
+  h += `</div>`;
   if (!Object.values(S.machines).some(m => m.on)) h += `<p>Ingen maskiner valgt. Gå til Opsætning.</p>`;
 
   // Årsskøn og tips
   const y = yearEstimate(slots, S);
   h += `<h2>Hvad kan vi spare på et år?</h2><div class="card">
     <p class="warn"><strong>Et skøn.</strong> Regnet på de faktiske priser de seneste 30 dage: start på jeres normale tidspunkt mod bedste start inden for et døgn. Halvdelen af året med vintertarif, halvdelen med sommertarif.</p>
-    <table><thead><tr><th>Maskine</th><th class="n">Pr. gang</th><th class="n">Pr. år</th></tr></thead><tbody>
+    <div class="scroll"><table><thead><tr><th>Maskine</th><th class="n">Pr. gang</th><th class="n">Pr. år</th></tr></thead><tbody>
     ${Object.keys(S.machines).filter(k => S.machines[k].on).map(k => { const m = S.machines[k], r = y.per[k];
       return `<tr><td>${esc(m.name)}<br><span class="small muted">${m.perWeek} gange om ugen, normalt kl. ${pad(m.usual)}</span></td><td class="n">${r ? kr(r.perRun) + " kr." : "–"}</td><td class="n">${r ? krR(r.perYear) : "–"}</td></tr>`; }).join("")}
-    </tbody><tfoot><tr><th>I alt</th><td></td><td class="n"><strong>${y.total ? krR(y.total) : "Mangler priser"}</strong></td></tr></tfoot></table>
+    </tbody><tfoot><tr><th>I alt</th><td></td><td class="n"><strong>${y.total ? krR(y.total) : "Mangler priser"}</strong></td></tr></tfoot></table></div>
     ${S.shared ? `<p class="small muted">Tallene gælder hele måleren, altså begge husstande tilsammen.</p>` : ""}</div>
     <h2>Største besparelser</h2><ol class="card" style="padding-left:2em">${tips(y, S).map(t => `<li style="margin-bottom:12px"><strong>${esc(t.title)}</strong> – ca. ${krR(t.kr)} om året (skøn)<br>${esc(t.how)}<br><span class="small muted">Sværhedsgrad: ${esc(t.hard)}</span></li>`).join("") || "<li>Vælg maskiner i Opsætning, så regner jeg det ud.</li>"}</ol>`;
 

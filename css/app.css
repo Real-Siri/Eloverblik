@@ -68,3 +68,16 @@ nav.tabs button[aria-selected=true]{background:var(--ink);color:#fff}
 .nightgrid .cell{height:18px}
 summary{min-height:48px;display:flex;align-items:center;font-weight:700;cursor:pointer}
 footer{max-width:900px;margin:30px auto 40px;padding:0 16px;font-size:15px;color:var(--muted)}
+
+/* Små telefoner */
+@media (max-width:360px){ body{font-size:17px} .card{padding:12px} main,header{padding:0 10px} nav.tabs{padding:6px 10px} nav.tabs button{font-size:15px;padding:10px 4px} }
+/* Store skærme: bredere side og to kolonner, hvor det giver mening */
+.cards{display:grid;gap:0 16px;grid-template-columns:minmax(0,1fr)}
+.nu-grid{display:grid;gap:0 20px;grid-template-columns:minmax(0,1fr)}
+.nu-h2{margin-top:30px}
+@media (min-width:1000px){
+  main,header,nav.tabs,footer{max-width:1200px}
+  .cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .nu-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}
+  .nu-h2{margin-top:0}
+}
